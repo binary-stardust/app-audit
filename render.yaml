@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: app-audit
+    runtime: node
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false          # set manually in Render dashboard (keeps key secret)
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
+      - key: NODE_ENV
+        value: production

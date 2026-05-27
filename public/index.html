@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>App Audit — Risk Assessment</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --surface2:  #1c2330;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --accent:    #388bfd;
+    --critical:  #ff4d4f;
+    --high:      #fa8c16;
+    --moderate:  #fadb14;
+    --low:       #52c41a;
+    --radius:    10px;
+  }
+
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.5; }
+
+  /* ── Header ── */
+  header { background: linear-gradient(135deg, #0d1117 0%, #161b22 100%); border-bottom: 1px solid var(--border); padding: 22px 40px; display: flex; align-items: center; gap: 16px; }
+  .logo { width: 38px; height: 38px; background: linear-gradient(135deg, #388bfd, #1a6fd4); border-radius: 10px; display: grid; place-items: center; font-size: 18px; flex-shrink: 0; }
+  header h1 { font-size: 19px; font-weight: 600; letter-spacing: -.3px; }
+  header p  { font-size: 12px; color: var(--muted); margin-top: 1px; }
+
+  /* ── Tabs ── */
+  main { max-width: 1200px; margin: 0 auto; padding: 28px 24px 80px; }
+  .tabs { display: flex; gap: 2px; margin-bottom: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px; width: fit-content; }
+  .tab-btn { padding: 8px 20px; font-size: 13px; font-weight: 500; border: none; border-radius: 7px; cursor: pointer; background: transparent; color: var(--muted); transition: all .15s; }
+  .tab-btn.active { background: var(--surface2); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* ── Shared card styles ── */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; margin-bottom: 24px; }
+  .card-title { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; margin-bottom: 16px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .field input, .field textarea { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 9px 14px; font-size: 14px; outline: none; transition: border-color .15s; font-family: inherit; }
+  .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  .field input::placeholder, .field textarea::placeholder { color: #484f58; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .grow { flex: 1; min-width: 200px; }
+  .medium { min-width: 130px; }
+  .key { min-width: 260px; }
+
+  .btn { border: none; border-radius: 6px; padding: 10px 20px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s; white-space: nowrap; }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #1a6fd4; }
+  .btn-success { background: #238636; color: #fff; }
+  .btn-success:hover:not(:disabled) { background: #2ea043; }
+  .btn-ghost  { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+  .btn-ghost:hover:not(:disabled) { color: var(--text); border-color: #484f58; }
+
+  .adv-toggle { margin-top: 12px; font-size: 12px; color: var(--accent); cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 4px; }
+  .adv-toggle:hover { text-decoration: underline; }
+  .adv-row { display: none; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .adv-row.open { display: flex; }
+
+  /* ── Status bar ── */
+  .status-bar { display: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 22px; margin-bottom: 24px; align-items: center; gap: 14px; font-size: 14px; }
+  .status-bar.visible { display: flex; }
+  .status-bar.error { border-color: var(--critical); background: #1a0808; color: #ff7875; }
+  .spinner { width: 18px; height: 18px; border: 2.5px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; flex-shrink: 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Single-app results ── */
+  #singleResults { display: none; }
+  #singleResults.visible { display: block; }
+
+  .app-info { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 26px; margin-bottom: 20px; display: flex; align-items: flex-start; gap: 18px; }
+  .app-icon { width: 50px; height: 50px; background: linear-gradient(135deg, #21262d, #30363d); border: 1px solid var(--border); border-radius: 12px; display: grid; place-items: center; font-size: 22px; flex-shrink: 0; }
+  .app-info-text h3 { font-size: 20px; font-weight: 700; }
+  .app-info-text .vendor { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .app-info-text .desc { font-size: 13px; color: #9ca3af; margin-top: 6px; max-width: 700px; }
+  .app-meta { margin-top: 8px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .meta-chip { font-size: 11px; background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; color: var(--muted); }
+
+  .summary-bar { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin-bottom: 24px; }
+  .summary-chip { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; text-align: center; }
+  .summary-chip .count { font-size: 26px; font-weight: 700; }
+  .summary-chip .slabel { font-size: 11px; color: var(--muted); margin-top: 4px; text-transform: uppercase; letter-spacing: .5px; }
+  .summary-chip.c-Critical { border-color: var(--critical); background: rgba(255,77,79,.07); }
+  .summary-chip.c-High     { border-color: var(--high);     background: rgba(250,140,22,.07); }
+  .summary-chip.c-Moderate { border-color: var(--moderate); background: rgba(250,219,20,.05); }
+  .summary-chip.c-Low      { border-color: var(--low);      background: rgba(82,196,26,.05); }
+  .count.Critical { color: var(--critical); }
+  .count.High     { color: var(--high); }
+  .count.Moderate { color: var(--moderate); }
+  .count.Low      { color: var(--low); }
+
+  .criteria-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px,1fr)); gap: 16px; margin-bottom: 24px; }
+  .criterion-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .criterion-card:hover { border-color: #484f58; }
+  .card-header { padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .card-title-sm { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; }
+  .band-badge { font-size: 11px; font-weight: 700; letter-spacing: .4px; padding: 3px 9px; border-radius: 20px; text-transform: uppercase; }
+  .band-Critical { background: rgba(255,77,79,.15); color: var(--critical); border: 1px solid rgba(255,77,79,.3); }
+  .band-High     { background: rgba(250,140,22,.15); color: var(--high);     border: 1px solid rgba(250,140,22,.3); }
+  .band-Moderate { background: rgba(250,219,20,.12); color: var(--moderate); border: 1px solid rgba(250,219,20,.3); }
+  .band-Low      { background: rgba(82,196,26,.12);  color: var(--low);      border: 1px solid rgba(82,196,26,.3); }
+  .card-body { padding: 14px 16px; }
+  .score-display { display: flex; align-items: baseline; gap: 5px; margin-bottom: 8px; }
+  .score-num  { font-size: 30px; font-weight: 700; }
+  .score-den  { font-size: 14px; color: var(--muted); }
+  .score-frm  { font-size: 11px; color: var(--muted); margin-left: auto; }
+  .score-bar  { height: 4px; background: var(--surface2); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+  .score-fill { height: 100%; border-radius: 3px; }
+  .rules-list { display: flex; flex-direction: column; gap: 7px; }
+  .rule-row   { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 7px 11px; }
+  .rule-hdr   { display: flex; align-items: center; justify-content: space-between; }
+  .rule-name  { font-size: 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+  .rule-score { font-size: 13px; font-weight: 700; }
+  .rule-cat   { font-size: 12px; margin-top: 2px; }
+  .rule-rsn   { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+  .cve-list   { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+  .cve-row    { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 7px 11px; display: flex; gap: 8px; align-items: flex-start; }
+  .cve-id     { font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; min-width: 100px; }
+  .cve-badge  { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 10px; white-space: nowrap; flex-shrink: 0; }
+  .cve-desc   { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .kev-alert  { background: rgba(255,77,79,.1); border: 1px solid rgba(255,77,79,.3); border-radius: 6px; padding: 9px 12px; margin-bottom: 9px; font-size: 12px; color: #ff7875; display: flex; align-items: flex-start; gap: 7px; }
+  .lc-table   { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  .lc-table th, .lc-table td { text-align: left; font-size: 11px; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  .lc-table th { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+  .eol-y { color: var(--critical); font-weight: 600; }
+  .eol-n { color: var(--low); }
+  .sources-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 22px; margin-bottom: 14px; }
+  .sources-card h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; margin-bottom: 12px; }
+  .src-row    { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 7px; font-size: 13px; }
+  .src-lbl    { color: var(--muted); min-width: 200px; font-size: 12px; }
+  .src-val    { color: var(--text); font-size: 12px; }
+  .timestamp  { font-size: 11px; color: var(--muted); text-align: right; margin-top: 6px; }
+
+  /* ── Batch tab ── */
+  .upload-zone { border: 2px dashed var(--border); border-radius: var(--radius); padding: 36px 24px; text-align: center; cursor: pointer; transition: border-color .2s, background .2s; background: var(--bg); }
+  .upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: rgba(56,139,253,.05); }
+  .upload-zone .icon { font-size: 36px; margin-bottom: 10px; }
+  .upload-zone .main-text { font-size: 15px; font-weight: 500; margin-bottom: 6px; }
+  .upload-zone .sub-text  { font-size: 12px; color: var(--muted); }
+  .upload-zone input[type=file] { display: none; }
+
+  .csv-preview { margin-top: 14px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; font-size: 12px; color: var(--muted); max-height: 140px; overflow-y: auto; font-family: monospace; white-space: pre; }
+
+  /* Batch progress */
+  .batch-progress { margin-bottom: 20px; }
+  .progress-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; }
+  .progress-track { height: 6px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+  .progress-fill  { height: 100%; background: var(--accent); border-radius: 4px; transition: width .4s ease; }
+
+  /* Batch results table */
+  .batch-results-wrap { overflow-x: auto; }
+  .batch-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 900px; }
+  .batch-table th { background: var(--surface2); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; padding: 8px 12px; text-align: left; border-bottom: 2px solid var(--border); white-space: nowrap; position: sticky; top: 0; }
+  .batch-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .batch-table tr:hover td { background: var(--surface2); }
+  .batch-table tr.error-row td { color: #ff7875; background: rgba(255,77,79,.05); }
+  .tbl-band { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 10px; display: inline-block; }
+  .tbl-appname { font-weight: 600; color: var(--text); }
+  .tbl-vendor  { color: var(--muted); }
+  .tbl-score   { font-weight: 600; }
+  .pending-row td { color: var(--muted); font-style: italic; }
+
+  .batch-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
+  .badge-count { background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 3px 12px; font-size: 12px; color: var(--muted); }
+
+  /* ── Responsive ── */
+  @media (max-width:700px) {
+    header { padding: 18px; }
+    main { padding: 18px 14px 60px; }
+    .summary-bar { grid-template-columns: repeat(2,1fr); }
+    .criteria-grid { grid-template-columns: 1fr; }
+    .row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🔍</div>
+  <div>
+    <h1>App Audit</h1>
+    <p>Automated risk assessment — NVD · CISA KEV · endoflife.date · Gemini AI</p>
+  </div>
+</header>
+
+<main>
+  <!-- Tab nav -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('single', this)">Single App</button>
+    <button class="tab-btn"        onclick="switchTab('batch',  this)">Batch CSV</button>
+  </div>
+
+  <!-- ══════════════════ SINGLE APP TAB ══════════════════ -->
+  <div id="tab-single" class="tab-panel active">
+    <div class="card">
+      <div class="card-title">New Assessment</div>
+      <div class="row">
+        <div class="field grow">
+          <label>Application Name</label>
+          <input id="appName" type="text" placeholder="e.g. Slack, Firefox, Node.js, OpenSSL…" autocomplete="off">
+        </div>
+        <div class="field medium">
+          <label>Version (optional)</label>
+          <input id="version" type="text" placeholder="e.g. 4.35.126">
+        </div>
+        <button class="btn btn-primary" id="runBtn" onclick="runSingle()">Run Assessment</button>
+      </div>
+      <div class="adv-toggle" onclick="toggleAdv('singleAdv', 'singleAdvIcon')">
+        <span id="singleAdvIcon">▸</span> Advanced options
+      </div>
+      <div class="adv-row" id="singleAdv">
+        <div class="field key">
+          <label>Gemini API Key</label>
+          <input id="geminiKey" type="password" placeholder="AIzaSy… (or set GEMINI_API_KEY in .env)">
+        </div>
+        <div class="field key">
+          <label>NVD API Key (optional)</label>
+          <input id="nvdKey" type="password" placeholder="Raises NVD rate limit (optional)">
+        </div>
+      </div>
+    </div>
+
+    <div class="status-bar" id="singleStatus">
+      <div class="spinner" id="singleSpinner"></div>
+      <span id="singleStatusText">Running assessment…</span>
+    </div>
+
+    <div id="singleResults">
+      <div class="app-info" id="appInfo"></div>
+      <div class="summary-bar" id="summaryBar"></div>
+      <div class="criteria-grid" id="criteriaGrid"></div>
+      <div class="sources-card" id="sourcesCard"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ BATCH CSV TAB ══════════════════ -->
+  <div id="tab-batch" class="tab-panel">
+    <div class="card">
+      <div class="card-title">Upload Application List</div>
+
+      <!-- Upload zone -->
+      <div class="upload-zone" id="uploadZone"
+           onclick="document.getElementById('csvFile').click()"
+           ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+        <input type="file" id="csvFile" accept=".csv,text/csv" onchange="onFileSelect(event)">
+        <div class="icon">📂</div>
+        <div class="main-text">Click to upload CSV, or drag &amp; drop</div>
+        <div class="sub-text">Required column: <strong>name</strong> &nbsp;|&nbsp; Optional: <strong>vendor</strong>, <strong>version</strong></div>
+      </div>
+
+      <!-- CSV preview -->
+      <div class="csv-preview" id="csvPreview" style="display:none"></div>
+
+      <!-- Template download -->
+      <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-ghost" onclick="downloadTemplate()">⬇ Download template CSV</button>
+        <span id="csvSummary" style="font-size:12px;color:var(--muted)"></span>
+      </div>
+
+      <!-- Advanced options (shared key) -->
+      <div class="adv-toggle" onclick="toggleAdv('batchAdv', 'batchAdvIcon')" style="margin-top:14px">
+        <span id="batchAdvIcon">▸</span> Advanced options
+      </div>
+      <div class="adv-row" id="batchAdv">
+        <div class="field key">
+          <label>Gemini API Key</label>
+          <input id="batchGeminiKey" type="password" placeholder="AIzaSy… (or set GEMINI_API_KEY in .env)">
+        </div>
+        <div class="field key">
+          <label>NVD API Key (optional)</label>
+          <input id="batchNvdKey" type="password" placeholder="Raises NVD rate limit (optional)">
+        </div>
+      </div>
+
+      <div style="margin-top:18px">
+        <button class="btn btn-primary" id="runBatchBtn" onclick="runBatch()" disabled>Run Batch Assessment</button>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div id="batchProgressWrap" style="display:none">
+      <div class="card batch-progress">
+        <div class="progress-header">
+          <span id="progressLabel">Starting…</span>
+          <span id="progressFraction" style="color:var(--muted);font-size:12px"></span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Batch results -->
+    <div id="batchResultsWrap" style="display:none">
+      <div class="batch-actions">
+        <span id="batchDoneLabel" style="font-size:14px;font-weight:600"></span>
+        <span class="badge-count" id="batchOkCount"></span>
+        <span class="badge-count" id="batchErrCount" style="display:none"></span>
+        <button class="btn btn-success" onclick="downloadResultsCSV()">⬇ Download Results CSV</button>
+      </div>
+      <div class="batch-results-wrap">
+        <table class="batch-table" id="batchTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>App Name</th>
+              <th>Vendor</th>
+              <th>Version</th>
+              <th>Description</th>
+              <th>Data Sensitivity</th>
+              <th>Privacy Risk</th>
+              <th>Auth Risk</th>
+              <th>Access Control</th>
+              <th>Vuln Exposure</th>
+              <th>Max CVSS</th>
+              <th>KEV</th>
+              <th>Endpoint Risk</th>
+              <th>Op. Reliability</th>
+            </tr>
+          </thead>
+          <tbody id="batchTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────────
+let parsedCSV = '';        // raw text of loaded CSV
+let batchApps = [];        // [{name,vendor,version}] parsed preview
+let batchResults = [];     // collected results from SSE
+
+// ── Tab switching ──────────────────────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+}
+
+function toggleAdv(rowId, iconId) {
+  const open = document.getElementById(rowId).classList.toggle('open');
+  document.getElementById(iconId).textContent = open ? '▾' : '▸';
+}
+
+// ── Enter-key support ──────────────────────────────────────────────────────────
+['appName','version'].forEach(id =>
+  document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') runSingle(); })
+);
+
+// ── Single assessment ──────────────────────────────────────────────────────────
+async function runSingle() {
+  const appName = document.getElementById('appName').value.trim();
+  if (!appName) { document.getElementById('appName').focus(); return; }
+  const version    = document.getElementById('version').value.trim();
+  const geminiKey  = document.getElementById('geminiKey').value.trim();
+  const nvdKey     = document.getElementById('nvdKey').value.trim();
+
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('singleResults').className = '';
+  showStatus('singleStatus', 'singleSpinner', 'singleStatusText', 'Fetching vulnerability &amp; lifecycle data…');
+
+  try {
+    const res = await fetch('/api/assess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appName, version, geminiApiKey: geminiKey, nvdApiKey: nvdKey })
+    });
+    if (!res.ok) { const e = await res.json().catch(() => ({error: res.statusText})); throw new Error(e.error || res.statusText); }
+    showStatus('singleStatus', 'singleSpinner', 'singleStatusText', 'Scoring with Gemini AI…');
+    const data = await res.json();
+    renderSingle(data);
+    hideStatus('singleStatus');
+    document.getElementById('singleResults').className = 'visible';
+    document.getElementById('singleResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch(e) {
+    showStatus('singleStatus', 'singleSpinner', 'singleStatusText', e.message, true);
+  } finally {
+    document.getElementById('runBtn').disabled = false;
+  }
+}
+
+// ── Batch: file handling ───────────────────────────────────────────────────────
+function onDragOver(e)  { e.preventDefault(); document.getElementById('uploadZone').classList.add('drag'); }
+function onDragLeave(e) { document.getElementById('uploadZone').classList.remove('drag'); }
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById('uploadZone').classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+}
+function onFileSelect(e) {
+  const file = e.target.files[0];
+  if (file) loadFile(file);
+}
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    parsedCSV = e.target.result;
+    previewCSV(parsedCSV);
+  };
+  reader.readAsText(file);
+}
+
+function previewCSV(text) {
+  const lines = text.replace(/\r/g, '').trim().split('\n');
+  batchApps = clientParseCSV(text);
+  const dataRows = lines.length - 1;
+  const preview = lines.slice(0, 6).join('\n') + (lines.length > 6 ? '\n…' : '');
+  const el = document.getElementById('csvPreview');
+  el.textContent = preview;
+  el.style.display = 'block';
+  document.getElementById('csvSummary').textContent = `${batchApps.length} app${batchApps.length !== 1 ? 's' : ''} detected`;
+  document.getElementById('runBatchBtn').disabled = batchApps.length === 0;
+}
+
+// Light client-side CSV parser (for preview count only — server does real parse)
+function clientParseCSV(text) {
+  const lines = text.replace(/\r/g,'').trim().split('\n');
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z0-9]/g,''));
+  const nameCol = ['name','appname','application','app','product'].reduce((found, a) => found >= 0 ? found : headers.indexOf(a), -1);
+  if (nameCol < 0) return [];
+  return lines.slice(1).filter(l => {
+    const vals = l.split(',');
+    return (vals[nameCol] || '').trim();
+  });
+}
+
+function downloadTemplate() {
+  const csv = 'name,vendor,version\nSlack,Salesforce,4.35.126\nFirefox,Mozilla,\nOpenSSL,,3.1.0\n';
+  triggerDownload(csv, 'app_audit_template.csv', 'text/csv');
+}
+
+// ── Batch: run ────────────────────────────────────────────────────────────────
+async function runBatch() {
+  if (!parsedCSV) return;
+  const geminiKey = document.getElementById('batchGeminiKey').value.trim();
+  const nvdKey    = document.getElementById('batchNvdKey').value.trim();
+
+  batchResults = [];
+  document.getElementById('runBatchBtn').disabled = true;
+  document.getElementById('batchProgressWrap').style.display = 'block';
+  document.getElementById('batchResultsWrap').style.display  = 'none';
+  const tbody = document.getElementById('batchTableBody');
+  tbody.innerHTML = '';
+
+  // Pre-fill pending rows
+  batchApps = clientParseCSV(parsedCSV);
+  batchApps.forEach((_, i) => {
+    const tr = document.createElement('tr');
+    tr.className = 'pending-row';
+    tr.id = `brow-${i}`;
+    tr.innerHTML = `<td>${i+1}</td><td colspan="12">Waiting…</td>`;
+    tbody.appendChild(tr);
+  });
+  document.getElementById('batchResultsWrap').style.display = 'block';
+
+  try {
+    const res = await fetch('/api/assess-batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ csv: parsedCSV, geminiApiKey: geminiKey, nvdApiKey: nvdKey })
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || res.statusText);
+    }
+
+    const reader  = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop(); // keep incomplete tail
+      for (const part of parts) {
+        const line = part.trim();
+        if (!line.startsWith('data: ')) continue;
+        try { handleSSE(JSON.parse(line.slice(6))); } catch {}
+      }
+    }
+  } catch(e) {
+    document.getElementById('progressLabel').textContent = 'Error: ' + e.message;
+    document.getElementById('progressLabel').style.color = 'var(--critical)';
+  } finally {
+    document.getElementById('runBatchBtn').disabled = false;
+  }
+}
+
+function handleSSE(msg) {
+  switch (msg.type) {
+
+    case 'start':
+      setProgress(0, msg.total, 'Starting…');
+      break;
+
+    case 'progress':
+      setProgress(msg.current - 1, msg.total, `Assessing ${esc(msg.appName)}…`);
+      // Mark current row as processing
+      const proc = document.getElementById(`brow-${msg.current - 1}`);
+      if (proc) {
+        proc.className = '';
+        proc.innerHTML = `<td>${msg.current}</td><td class="tbl-appname" colspan="12"><span style="color:var(--accent)">⏳</span> ${esc(msg.appName)}</td>`;
+      }
+      break;
+
+    case 'result': {
+      const d = msg.data;
+      batchResults[msg.index] = { ok: true, data: d };
+      setProgress(msg.index + 1, batchResults.length || 1, `Assessed ${esc(d.appName)}`);
+      const c = d.criteria;
+      const tr = document.getElementById(`brow-${msg.index}`);
+      if (tr) {
+        tr.className = '';
+        tr.innerHTML = `
+          <td>${msg.index + 1}</td>
+          <td class="tbl-appname">${esc(d.appName)}</td>
+          <td class="tbl-vendor">${esc(d.appVendor || '—')}</td>
+          <td>${esc(d.version || '—')}</td>
+          <td style="font-size:11px;color:var(--muted);max-width:220px">${esc(d.appDescription || '—')}</td>
+          <td>${tblScore(c.dataSensitivity.aggregate, c.dataSensitivity.band)}</td>
+          <td>${tblScore(c.privacyRisk.aggregate, c.privacyRisk.band)}</td>
+          <td>${tblScore(c.authenticationRisk.aggregate, c.authenticationRisk.band)}</td>
+          <td>${tblScore(c.accessControlRisk.aggregate, c.accessControlRisk.band)}</td>
+          <td>${tblScore(c.vulnerabilityExposure.score, c.vulnerabilityExposure.band)}</td>
+          <td class="tbl-score" style="color:${cvssColor(c.vulnerabilityExposure.maxCvss)}">${c.vulnerabilityExposure.maxCvss || '—'}</td>
+          <td>${c.vulnerabilityExposure.kevMatches?.length > 0 ? '<span style="color:var(--critical);font-weight:700">🚨 Yes</span>' : '<span style="color:var(--muted)">No</span>'}</td>
+          <td>${tblScore(c.endpointRisk.score, c.endpointRisk.band)}</td>
+          <td>${tblScore(c.operationalReliability.score, c.operationalReliability.band)}</td>`;
+      }
+      break;
+    }
+
+    case 'error': {
+      batchResults[msg.index] = { ok: false, appName: msg.appName, inputVendor: msg.inputVendor, version: msg.version, error: msg.error };
+      const tr = document.getElementById(`brow-${msg.index}`);
+      if (tr) {
+        tr.className = 'error-row';
+        tr.innerHTML = `<td>${msg.index + 1}</td><td class="tbl-appname">${esc(msg.appName)}</td><td>${esc(msg.inputVendor||'')}</td><td>${esc(msg.version||'')}</td><td colspan="9">⚠ ${esc(msg.error)}</td>`;
+      }
+      break;
+    }
+
+    case 'done': {
+      const ok  = batchResults.filter(r => r?.ok).length;
+      const err = batchResults.filter(r => r && !r.ok).length;
+      setProgress(msg.total, msg.total, `Complete — ${ok} assessed`);
+      document.getElementById('progressFill').style.background = 'var(--low)';
+      document.getElementById('batchDoneLabel').textContent = `Batch complete — ${msg.total} apps`;
+      document.getElementById('batchOkCount').textContent = `✓ ${ok} succeeded`;
+      const errEl = document.getElementById('batchErrCount');
+      if (err > 0) { errEl.textContent = `✗ ${err} failed`; errEl.style.color = 'var(--critical)'; errEl.style.display = ''; }
+      break;
+    }
+  }
+}
+
+function setProgress(current, total, label) {
+  const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressLabel').textContent = label;
+  document.getElementById('progressFraction').textContent = `${current} / ${total}`;
+}
+
+function tblScore(score, band) {
+  return `<span class="tbl-band band-${band}">${band}</span> <span class="tbl-score">${score}</span>`;
+}
+
+function cvssColor(s) {
+  if (s >= 9)  return 'var(--critical)';
+  if (s >= 7)  return 'var(--high)';
+  if (s >= 4)  return 'var(--moderate)';
+  return 'var(--muted)';
+}
+
+// ── CSV download ──────────────────────────────────────────────────────────────
+function downloadResultsCSV() {
+  const headers = [
+    'App Name','Input Vendor','Assessed Vendor','Version','Description','Assessment Date',
+    'Data Sensitivity Score','Data Sensitivity Band',
+    'Privacy Risk Score','Privacy Risk Band',
+    'Authentication Risk Score','Authentication Risk Band',
+    'Access Control Risk Score','Access Control Risk Band',
+    'Vulnerability Exposure Score','Vulnerability Exposure Band',
+    'Total CVEs','Max CVSS','KEV Matches',
+    'Endpoint Risk Score','Endpoint Risk Band',
+    'Operational Reliability Score','Operational Reliability Band',
+    'Error'
+  ];
+
+  const rows = batchResults.map((r, i) => {
+    if (!r) return Array(headers.length).fill('');
+    if (!r.ok) {
+      return [r.appName, r.inputVendor||'', '', r.version||'', '', '', ...Array(17).fill(''), r.error];
+    }
+    const d = r.data, c = d.criteria;
+    return [
+      d.appName, d.inputVendor||'', d.assessedVendor||d.appVendor||'', d.version||'',
+      d.appDescription||'',
+      d.assessmentDate,
+      c.dataSensitivity.aggregate,   c.dataSensitivity.band,
+      c.privacyRisk.aggregate,       c.privacyRisk.band,
+      c.authenticationRisk.aggregate,c.authenticationRisk.band,
+      c.accessControlRisk.aggregate, c.accessControlRisk.band,
+      c.vulnerabilityExposure.score, c.vulnerabilityExposure.band,
+      c.vulnerabilityExposure.totalCVEs, c.vulnerabilityExposure.maxCvss,
+      c.vulnerabilityExposure.kevMatches?.length ?? 0,
+      c.endpointRisk.score,          c.endpointRisk.band,
+      c.operationalReliability.score,c.operationalReliability.band,
+      ''
+    ];
+  });
+
+  const csv = [headers, ...rows]
+    .map(row => row.map(v => `"${String(v ?? '').replace(/"/g,'""')}"`).join(','))
+    .join('\n');
+
+  const stamp = new Date().toISOString().slice(0,10);
+  triggerDownload(csv, `app_audit_results_${stamp}.csv`, 'text/csv');
+}
+
+function triggerDownload(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ── Single-app render ──────────────────────────────────────────────────────────
+function renderSingle(d) {
+  renderAppInfo(d);
+  renderSummary(d);
+  renderCriteria(d);
+  renderSources(d);
+}
+
+function renderAppInfo(d) {
+  document.getElementById('appInfo').innerHTML = `
+    <div class="app-icon">${appEmoji(d.appName)}</div>
+    <div class="app-info-text">
+      <h3>${esc(d.appName)}${d.version ? ` <span style="color:var(--muted);font-weight:400;font-size:15px">v${esc(d.version)}</span>` : ''}</h3>
+      <div class="vendor">${esc(d.appVendor||'—')}</div>
+      <div class="desc">${esc(d.appDescription||'')}</div>
+      <div class="app-meta">
+        <span class="meta-chip">Assessed ${fmtDate(d.assessmentDate)}</span>
+        ${d.version ? `<span class="meta-chip">v${esc(d.version)}</span>` : ''}
+        ${d.criteria.operationalReliability?.lifecycleData?.isEol ? '<span class="meta-chip" style="color:var(--critical);border-color:rgba(255,77,79,.4)">⚠ End of Life</span>' : ''}
+      </div>
+    </div>`;
+}
+
+function renderSummary(d) {
+  const counts = { Critical:0, High:0, Moderate:0, Low:0 };
+  for (const k of Object.keys(d.criteria)) {
+    const c = d.criteria[k];
+    const band = c.band;
+    if (band && counts[band] !== undefined) counts[band]++;
+  }
+  document.getElementById('summaryBar').innerHTML = ['Critical','High','Moderate','Low'].map(b => `
+    <div class="summary-chip c-${b}">
+      <div class="count ${b}">${counts[b]}</div>
+      <div class="slabel">${b}</div>
+    </div>`).join('');
+}
+
+function renderCriteria(d) {
+  const el = document.getElementById('criteriaGrid');
+  el.innerHTML = '';
+  const order = ['dataSensitivity','privacyRisk','authenticationRisk','accessControlRisk','vulnerabilityExposure','endpointRisk','operationalReliability'];
+  for (const key of order) {
+    const c = d.criteria[key];
+    if (!c) continue;
+    const isAgg  = c.aggregate !== undefined;
+    const score  = isAgg ? c.aggregate : c.score;
+    const band   = c.band;
+    const pct    = Math.min(100, (score / 5) * 100).toFixed(1);
+    const color  = scoreColor(score);
+    let body = '';
+
+    if (isAgg && c.rules) {
+      body += `<div class="score-display"><span class="score-num" style="color:${color}">${score.toFixed(2)}</span><span class="score-den">/ 5.00</span><span class="score-frm">${c.formula||''}</span></div>
+               <div class="score-bar"><div class="score-fill" style="width:${pct}%;background:${color}"></div></div>
+               <div class="rules-list">`;
+      Object.entries(c.rules).forEach(([rk, r], i) => {
+        body += `<div class="rule-row"><div class="rule-hdr"><span class="rule-name">Rule ${i+1}</span><span class="rule-score" style="color:${scoreColor(r.score)}">${r.score}</span></div><div class="rule-cat">${esc(r.category)}</div><div class="rule-rsn">${esc(r.reasoning)}</div></div>`;
+      });
+      body += '</div>';
+    } else if (key === 'vulnerabilityExposure') {
+      body += `<div class="score-display"><span class="score-num" style="color:${color}">${score}</span><span class="score-den">/ 5</span></div>
+               <div class="score-bar"><div class="score-fill" style="width:${pct}%;background:${color}"></div></div>`;
+      if (c.kevMatches?.length > 0) body += `<div class="kev-alert"><span>🚨</span><div><strong>CISA KEV — Active exploitation in the wild</strong><br>${c.kevMatches.slice(0,3).map(k=>`${esc(k.cveID)} · ${esc(k.name||k.product)} <span style="color:var(--muted);font-size:10px">(added ${esc(k.dateAdded||'')})</span>`).join('<br>')}</div></div>`;
+      body += `<div style="font-size:12px;color:var(--muted);margin-bottom:6px">${c.totalCVEs} CVEs via NVD · Max CVSS: <strong style="color:${scoreColor(c.maxCvss/2)}">${c.maxCvss||'0'}</strong></div>`;
+      if (c.topCVEs?.length > 0) {
+        body += '<div class="cve-list">';
+        for (const cv of c.topCVEs) {
+          const cc = cvssColors(cv.score);
+          body += `<div class="cve-row"><div><div class="cve-id">${esc(cv.id)}</div><div style="font-size:10px;color:var(--muted)">${esc(cv.published)}</div></div><span class="cve-badge" style="background:${cc.bg};color:${cc.fg}">${cv.score} ${esc(cv.severity)}</span><div class="cve-desc">${esc(cv.description)}${cv.description?.length>=160?'…':''}</div></div>`;
+        }
+        body += '</div>';
+      }
+    } else {
+      body += `<div class="score-display"><span class="score-num" style="color:${color}">${score}</span><span class="score-den">/ 5</span></div>
+               <div class="score-bar"><div class="score-fill" style="width:${pct}%;background:${color}"></div></div>
+               <div class="rule-row"><div class="rule-cat">${esc(c.category||'')}</div><div class="rule-rsn">${esc(c.reasoning||'')}</div></div>`;
+      if (key === 'operationalReliability' && c.lifecycleData?.recentCycles?.length > 0) {
+        const lc = c.lifecycleData;
+        body += `<div style="margin-top:9px;font-size:11px;color:var(--muted)">Source: endoflife.date / ${esc(lc.product)}</div>
+                 <table class="lc-table"><thead><tr><th>Cycle</th><th>Latest</th><th>Released</th><th>EOL</th></tr></thead><tbody>`;
+        for (const row of lc.recentCycles) {
+          const isEol = row.eol === true || (typeof row.eol === 'string' && new Date(row.eol) < new Date());
+          body += `<tr><td>${esc(String(row.cycle))}</td><td>${esc(row.latest||'—')}</td><td>${esc(row.releaseDate||'—')}</td><td class="${isEol?'eol-y':'eol-n'}">${esc(row.eol===true?'Yes':String(row.eol||'—'))}</td></tr>`;
+        }
+        body += '</tbody></table>';
+      }
+    }
+
+    el.innerHTML += `<div class="criterion-card"><div class="card-header"><span class="card-title-sm">${esc(c.label||key)}</span><span class="band-badge band-${band}">${band}</span></div><div class="card-body">${body}</div></div>`;
+  }
+}
+
+function renderSources(d) {
+  const el = document.getElementById('sourcesCard');
+  el.innerHTML = `<h3>Data Sources</h3>${Object.entries(d.dataSources||{}).map(([k,v])=>`<div class="src-row"><span class="src-lbl">${esc(k.replace(/([A-Z])/g,' $1').trim())}</span><span class="src-val">${esc(v)}</span></div>`).join('')}<div class="timestamp">Generated ${fmtDate(d.assessmentDate)}</div>`;
+}
+
+// ── Status helpers ─────────────────────────────────────────────────────────────
+function showStatus(barId, spinnerId, textId, msg, isError) {
+  const bar = document.getElementById(barId);
+  bar.className = 'status-bar visible' + (isError ? ' error' : '');
+  document.getElementById(spinnerId).style.display = isError ? 'none' : '';
+  document.getElementById(textId).innerHTML = msg;
+}
+function hideStatus(barId) { document.getElementById(barId).className = 'status-bar'; }
+
+// ── Utilities ──────────────────────────────────────────────────────────────────
+function esc(s) { return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fmtDate(iso) { return iso ? new Date(iso).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}) : '—'; }
+function scoreColor(s) {
+  if (s >= 4.25) return 'var(--critical)';
+  if (s >= 3.25) return 'var(--high)';
+  if (s >= 2.25) return 'var(--moderate)';
+  return 'var(--low)';
+}
+function cvssColors(s) {
+  if (s >= 9)  return { bg:'rgba(255,77,79,.2)',  fg:'var(--critical)' };
+  if (s >= 7)  return { bg:'rgba(250,140,22,.2)', fg:'var(--high)' };
+  if (s >= 4)  return { bg:'rgba(250,219,20,.15)',fg:'var(--moderate)' };
+  return { bg:'rgba(82,196,26,.15)', fg:'var(--low)' };
+}
+function appEmoji(name) {
+  const n = (name||'').toLowerCase();
+  if (/browser|chrome|firefox|edge|safari/.test(n)) return '🌐';
+  if (/slack|teams|zoom|discord|meet/.test(n))       return '💬';
+  if (/office|word|excel|powerpoint|libreoffice/.test(n)) return '📄';
+  if (/node|python|java|ruby|php|runtime/.test(n))   return '⚙️';
+  if (/git(?:hub|lab)?$/.test(n))                    return '🔀';
+  if (/docker|container|kubernetes/.test(n))         return '🐳';
+  if (/openssl|ssl|tls|crypto/.test(n))              return '🔐';
+  if (/nginx|apache|iis|server/.test(n))             return '🖥️';
+  if (/antivirus|defender|security/.test(n))         return '🛡️';
+  if (/adobe|acrobat|pdf/.test(n))                   return '📕';
+  if (/visual studio|vscode|intellij|ide/.test(n))   return '💻';
+  return '📦';
+}
+</script>
+</body>
+</html>
